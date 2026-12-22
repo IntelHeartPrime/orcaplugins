@@ -1,0 +1,37 @@
+{
+  "manifestVersion": 2,
+  "id": "todospace",
+  "name": "todospace",
+  "version": "0.3.0",
+  "description": "右侧栏全局待办：默认不绑定项目和 Agent，支持完成勾选、编辑、加入当前对话、归档分页和活动列表拖拽排序。",
+  "engines": {
+    "orca": ">=1.4.291"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "todospace",
+        "title": "todospace",
+        "icon": "check",
+        "entry": "panel/index.html",
+        "ui": "html",
+        "whenHidden": "keep"
+      }
+    ],
+    "events": [
+      { "on": "workspace.created" },
+      { "on": "workspace.removed" },
+      { "on": "workspace.changed" },
+      { "on": "agent.status.changed" }
+    ]
+  },
+  "capabilities": [
+    { "kind": "storage:own" },
+    { "kind": "workspace:read" },
+    { "kind": "agent:read" },
+    { "kind": "terminal:send" }
+  ]
+}

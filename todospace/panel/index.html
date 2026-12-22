@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>todospace</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="header">
+        <div class="tabs" role="tablist" aria-label="待办视图">
+          <button id="tab-active" class="tab is-active" type="button" role="tab" aria-selected="true">
+            <span>待办</span>
+            <span id="count" class="count">0</span>
+          </button>
+          <button id="tab-archive" class="tab" type="button" role="tab" aria-selected="false">
+            <span>归档</span>
+            <span id="count-archive" class="count">0</span>
+          </button>
+        </div>
+        <button
+          id="filter-toggle"
+          class="ghost-button filter-toggle"
+          type="button"
+          aria-expanded="false"
+          aria-controls="filter-panel"
+        >
+          <svg
+            viewBox="0 0 16 16"
+            width="13"
+            height="13"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d="M2.5 4h11M4.5 8h7M6.5 12h3" />
+          </svg>
+          <span>筛选</span>
+          <span id="filter-badge" class="filter-badge" hidden>0</span>
+        </button>
+      </header>
+
+      <p id="scope" class="scope" title="">当前 OrcaPlugins · opencode</p>
+
+      <div id="filter-panel" class="filter-panel" hidden>
+        <label>
+          项目
+          <select id="filter-project"></select>
+        </label>
+        <label>
+          Agent
+          <select id="filter-agent"></select>
+        </label>
+      </div>
+
+      <p id="status" class="status" hidden></p>
+
+      <div class="list-shell">
+        <div id="list-viewport" class="list-viewport">
+          <ul id="list" class="list" aria-label="待办列表"></ul>
+          <p id="empty" class="empty">还没有待办，点下方的 ＋ 记下第一条吧。</p>
+          <button
+            id="add-bar"
+            class="add-bar"
+            type="button"
+            aria-label="在列表末尾添加待办"
+            title="添加待办 (N)"
+          >
+            <svg
+              viewBox="0 0 16 16"
+              width="15"
+              height="15"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path d="M8 2.6v10.8M2.6 8h10.8" />
+            </svg>
+            <span>添加待办</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="archive-footer" class="archive-footer" hidden>
+        <span id="archive-info"></span>
+        <button id="archive-more" type="button">加载更多</button>
+      </div>
+    </div>
+    <script src="./app.js"></script>
+  </body>
+</html>
