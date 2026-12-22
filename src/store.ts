@@ -308,6 +308,27 @@ export function setTodoDone(
   return { space: { ...space, active }, todo }
 }
 
+function packRecentArchived(
+  existing: Todo[],
+  additions: Todo[]
+): { recentArchived: Todo[]; recentAdded: Todo[]; spillChunks: Todo[][] } {
+  let recentArchived = [...additions, ...existing]
+  const spillChunks: Todo[][] = []
+  if (recentArchived.length >= RECENT_ARCHIVED_KEEP + ARCHIVE_CHUNK_SIZE) {
+    const spill = recentArchived.slice(RECENT_ARCHIVED_KEEP)
+    recentArchived = recentArchived.slice(0, RECENT_ARCHIVED_KEEP)
+    for (let index = 0; index < spill.length; index += ARCHIVE_CHUNK_SIZE) {
+      spillChunks.push(spill.slice(index, index + ARCHIVE_CHUNK_SIZE))
+    }
+  }
+  const recentIds = new Set(recentArchived.map((todo) => todo.id))
+  return {
+    recentArchived,
+    recentAdded: additions.filter((todo) => recentIds.has(todo.id)),
+    spillChunks
+  }
+}
+
 export function archiveTodo(
   space: TodoSpace,
   id: string,
@@ -317,16 +338,36 @@ export function archiveTodo(
   if (index < 0) throw invalid('找不到这条待办')
   const todo: Todo = { ...space.active[index]!, archived: true, archivedAt: now }
   const active = space.active.filter((item) => item.id !== id)
-  let recentArchived = [todo, ...space.recentArchived]
-  let spill: Todo[] = []
-  if (recentArchived.length >= RECENT_ARCHIVED_KEEP + ARCHIVE_CHUNK_SIZE) {
-    spill = recentArchived.slice(RECENT_ARCHIVED_KEEP)
-    recentArchived = recentArchived.slice(0, RECENT_ARCHIVED_KEEP)
-  }
+  const packed = packRecentArchived(space.recentArchived, [todo])
   return {
-    space: { ...space, active, recentArchived },
+    space: { ...space, active, recentArchived: packed.recentArchived },
     todo,
-    spill
+    spill: packed.spillChunks.flat()
+  }
+}
+
+export function archiveCompletedTodos(
+  space: TodoSpace,
+  now: number
+): {
+  space: TodoSpace
+  archived: Todo[]
+  recentAdded: Todo[]
+  spillChunks: Todo[][]
+} {
+  const archived = space.active
+    .filter((todo) => todo.done)
+    .map((todo) => ({ ...todo, archived: true, archivedAt: now }))
+  if (archived.length === 0) {
+    return { space, archived: [], recentAdded: [], spillChunks: [] }
+  }
+  const active = space.active.filter((todo) => !todo.done)
+  const packed = packRecentArchived(space.recentArchived, archived)
+  return {
+    space: { ...space, active, recentArchived: packed.recentArchived },
+    archived,
+    recentAdded: packed.recentAdded,
+    spillChunks: packed.spillChunks
   }
 }
 

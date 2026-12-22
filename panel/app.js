@@ -36,6 +36,7 @@ const state = {
   filterAgent: ALL,
   draft: null,
   draftSaving: false,
+  archivingCompleted: false,
   dragId: null,
   editingId: null,
   editingTitle: ''
@@ -57,6 +58,10 @@ const els = {
   list: document.getElementById('list'),
   empty: document.getElementById('empty'),
   addBar: document.getElementById('add-bar'),
+  activeFooter: document.getElementById('active-footer'),
+  archiveCompleted: document.getElementById('archive-completed'),
+  archiveCompletedLabel: document.getElementById('archive-completed-label'),
+  archiveCompletedCount: document.getElementById('archive-completed-count'),
   footer: document.getElementById('archive-footer'),
   archiveInfo: document.getElementById('archive-info'),
   archiveMore: document.getElementById('archive-more')
@@ -71,11 +76,20 @@ let measureScheduled = false
 let shouldFocusEdit = false
 let shouldFocusDraft = false
 let archiveSeq = 0
+let statusTimer = 0
 
-function showStatus(message, isError) {
+function showStatus(message, isError, autoHide) {
+  if (statusTimer) clearTimeout(statusTimer)
+  statusTimer = 0
   els.status.hidden = !message
   els.status.textContent = message || ''
   els.status.classList.toggle('is-error', Boolean(isError))
+  if (message && autoHide) {
+    statusTimer = setTimeout(() => {
+      statusTimer = 0
+      if (els.status.textContent === message) showStatus('')
+    }, 3500)
+  }
 }
 
 function option(value, label) {
@@ -122,6 +136,38 @@ function filteredActive() {
     if (state.filterAgent !== ALL && todo.agentKey !== state.filterAgent) return false
     return true
   })
+}
+
+function completedCount() {
+  return state.active.reduce((count, todo) => count + (todo.done ? 1 : 0), 0)
+}
+
+function archiveCompletedDisabledReason(count) {
+  if (state.archivingCompleted) return ''
+  if (state.draft) return '请先保存或取消当前草稿'
+  if (state.editingId) return '请先保存或取消当前编辑'
+  if (count === 0) return '没有已完成的待办'
+  if (hasArchiveFilter()) return `将归档全部 ${count} 条已完成待办，不受当前筛选影响`
+  return `归档全部 ${count} 条已完成待办`
+}
+
+function renderActiveFooter() {
+  const isActive = state.tab === 'active'
+  els.activeFooter.hidden = !isActive
+  if (!isActive) return
+  const count = completedCount()
+  const pending = state.archivingCompleted
+  const disabled = pending || count === 0 || Boolean(state.draft) || Boolean(state.editingId)
+  const reason = archiveCompletedDisabledReason(count)
+  els.archiveCompleted.disabled = disabled
+  els.archiveCompleted.setAttribute('aria-busy', String(pending))
+  els.archiveCompleted.setAttribute(
+    'aria-label',
+    pending ? '正在归档已完成待办' : `归档已完成：${reason}`
+  )
+  els.archiveCompleted.title = pending ? '正在归档已完成待办' : reason
+  els.archiveCompletedLabel.textContent = pending ? '归档中…' : '归档已完成'
+  els.archiveCompletedCount.textContent = String(count)
 }
 
 function fillFilterSelects() {
@@ -561,6 +607,7 @@ function updateEmptyState(items, isArchive) {
 }
 
 function renderFooter() {
+  renderActiveFooter()
   if (state.tab !== 'archive') {
     els.footer.hidden = true
     els.footer.classList.remove('is-error')
@@ -677,6 +724,12 @@ function upsertTodo(list, todo, prependNew) {
 function applyDelta(delta) {
   if (!delta || typeof delta !== 'object') return
   let changed = false
+  let reloadArchive = false
+  if (delta.archiveReset === true) {
+    resetArchiveState()
+    reloadArchive = state.tab === 'archive'
+    changed = true
+  }
   if (Array.isArray(delta.activeRemoveIds)) {
     for (const id of delta.activeRemoveIds) {
       const next = state.active.filter((todo) => todo.id !== id)
@@ -731,6 +784,7 @@ function applyDelta(delta) {
     state.editingTitle = ''
   }
   if (changed) renderView()
+  if (reloadArchive) void loadArchiveFirstPage()
 }
 
 function resetArchiveState() {
@@ -915,6 +969,31 @@ async function mutate(name, input) {
   } catch (error) {
     showStatus(error.message || '操作失败', true)
     return false
+  }
+}
+
+async function archiveCompleted() {
+  if (state.archivingCompleted) return
+  const count = completedCount()
+  if (count === 0 || state.draft || state.editingId) return
+  showStatus('')
+  state.archivingCompleted = true
+  renderActiveFooter()
+  try {
+    const result = await orca.plugin.request('space.archiveCompleted', {})
+    state.archivingCompleted = false
+    const archivedCount =
+      typeof result?.archivedCount === 'number' ? result.archivedCount : count
+    applyDelta(result)
+    if (archivedCount > 0) {
+      showStatus(`已归档 ${archivedCount} 条已完成待办，可在「归档」中恢复`, false, true)
+    } else {
+      showStatus('没有已完成的待办')
+    }
+  } catch (error) {
+    state.archivingCompleted = false
+    renderActiveFooter()
+    showStatus(error.message || '归档失败，请重试', true)
   }
 }
 
@@ -1201,6 +1280,9 @@ function bindStaticEvents() {
     updateFilterIndicator()
   })
   els.addBar.addEventListener('click', () => openDraft())
+  els.archiveCompleted.addEventListener('click', () => {
+    void archiveCompleted()
+  })
   document.addEventListener('pointerdown', (event) => {
     if (els.filterPanel.hidden) return
     const target = event.target

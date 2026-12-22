@@ -7,6 +7,7 @@ import {
   ARCHIVE_PAGE_MAX,
   addTodo,
   archiveChunkKey,
+  archiveCompletedTodos,
   archiveTodo,
   archiveTotal,
   currentChatAgent,
@@ -103,6 +104,24 @@ async function getCatalog(current: Session): Promise<SpaceCatalog> {
 
 function postDelta(current: Session, delta: SpaceDelta): void {
   current.orca.panels.post('space.delta', delta)
+}
+
+async function persistSpillChunks(
+  current: Session,
+  space: TodoSpace,
+  spillChunks: Todo[][],
+  now: number
+): Promise<TodoSpace> {
+  if (spillChunks.length === 0) return space
+  const added: ArchiveChunkMeta[] = []
+  let seq = space.archiveIndex.length
+  for (const chunk of spillChunks) {
+    const key = archiveChunkKey(now, seq, crypto.randomUUID().slice(0, 8))
+    seq += 1
+    await current.persist.writeChunk(key, chunk)
+    added.push(makeChunkMeta(key, chunk, now))
+  }
+  return { ...space, archiveIndex: [...added, ...space.archiveIndex] }
 }
 
 function parseCursor(cursor: string | null | undefined): {
@@ -320,26 +339,60 @@ export default function activate(orca: OrcaWorkerApi): void {
     return serialize(current, async () => {
       const now = Date.now()
       const result = archiveTodo(current.space, id, now)
-      let nextSpace = result.space
+      const nextSpace = await persistSpillChunks(
+        current,
+        result.space,
+        result.spill.length > 0 ? [result.spill] : [],
+        now
+      )
+      current.space = nextSpace
       if (result.spill.length > 0) {
-        const key = archiveChunkKey(
-          now,
-          current.space.archiveIndex.length,
-          crypto.randomUUID().slice(0, 8)
-        )
-        await current.persist.writeChunk(key, result.spill)
-        const meta = makeChunkMeta(key, result.spill, now)
-        nextSpace = { ...nextSpace, archiveIndex: [...nextSpace.archiveIndex, meta] }
-        current.space = nextSpace
         await current.persist.writeHot(nextSpace)
       } else {
-        current.space = nextSpace
         current.persist.scheduleHot(nextSpace)
       }
       const delta: SpaceDelta = {
         activeRemoveIds: [id],
         archiveUpsert: [result.todo],
         archiveTotal: archiveTotal(nextSpace)
+      }
+      postDelta(current, delta)
+      return delta
+    })
+  })
+
+  orca.panels.handle('space.archiveCompleted', async () => {
+    const current = await getSession(orca)
+    return serialize(current, async () => {
+      const now = Date.now()
+      const result = archiveCompletedTodos(current.space, now)
+      if (result.archived.length === 0) {
+        return {
+          activeRemoveIds: [],
+          archiveUpsert: [],
+          archiveTotal: archiveTotal(current.space),
+          archiveReset: false,
+          archivedCount: 0
+        }
+      }
+      const nextSpace = await persistSpillChunks(
+        current,
+        result.space,
+        result.spillChunks,
+        now
+      )
+      current.space = nextSpace
+      if (result.spillChunks.length > 0) {
+        await current.persist.writeHot(nextSpace)
+      } else {
+        current.persist.scheduleHot(nextSpace)
+      }
+      const delta: SpaceDelta = {
+        activeRemoveIds: result.archived.map((todo) => todo.id),
+        archiveUpsert: result.recentAdded,
+        archiveTotal: archiveTotal(nextSpace),
+        archiveReset: true,
+        archivedCount: result.archived.length
       }
       postDelta(current, delta)
       return delta

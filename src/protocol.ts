@@ -29,6 +29,7 @@ declare module 'orca' {
     'space.update': { input: UpdateTodoInput; output: SpaceDelta }
     'space.setDone': { input: SetTodoDoneInput; output: SpaceDelta }
     'space.archive': { input: { id: string }; output: SpaceDelta }
+    'space.archiveCompleted': { input: Record<string, never>; output: SpaceDelta }
     'space.restore': { input: { id: string }; output: SpaceDelta }
     'space.reorder': { input: { archived?: boolean; ids: string[] }; output: SpaceDelta }
     'space.archive.page': { input: ArchivePageInput; output: ArchivePage }

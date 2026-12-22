@@ -4,6 +4,7 @@ import {
   ARCHIVE_CHUNK_SIZE,
   RECENT_ARCHIVED_KEEP,
   addTodo,
+  archiveCompletedTodos,
   archiveTodo,
   archiveTotal,
   emptyCatalog,
@@ -176,6 +177,74 @@ test('archives to recent, spills old archived items into chunks, and restores', 
   assert.equal(restored.space.active[0]?.id, 'b')
   assert.equal(restored.todo.archived, false)
   assert.equal(restored.todo.archivedAt, null)
+})
+
+test('archives every completed todo together while preserving unfinished order', () => {
+  let space = addTodo(emptySpace(), { title: 'A' }, catalog(), 1, 'a').space
+  space = addTodo(space, { title: 'B' }, catalog(), 2, 'b').space
+  space = addTodo(space, { title: 'C' }, catalog(), 3, 'c').space
+  space = addTodo(space, { title: 'D' }, catalog(), 4, 'd').space
+  space = setTodoDone(space, 'a', true, 10).space
+  space = setTodoDone(space, 'c', true, 11).space
+
+  const result = archiveCompletedTodos(space, 20)
+  assert.deepEqual(
+    result.space.active.map((todo) => todo.id),
+    ['d', 'b']
+  )
+  assert.deepEqual(
+    result.archived.map((todo) => todo.id),
+    ['c', 'a']
+  )
+  assert.deepEqual(result.recentAdded.map((todo) => todo.id), ['c', 'a'])
+  assert.deepEqual(
+    result.space.recentArchived.map((todo) => todo.id),
+    ['c', 'a']
+  )
+  assert.equal(result.archived.every((todo) => todo.archived && todo.archivedAt === 20), true)
+  assert.equal(result.archived.every((todo) => todo.done), true)
+  assert.equal(result.archived[0]?.doneAt, 11)
+  assert.deepEqual(result.spillChunks, [])
+
+  const unchanged = archiveCompletedTodos(result.space, 30)
+  assert.equal(unchanged.space, result.space)
+  assert.equal(unchanged.archived.length, 0)
+  assert.deepEqual(unchanged.spillChunks, [])
+})
+
+test('splits a large completed batch into bounded recent and chunk groups', () => {
+  const active = Array.from({ length: 330 }, (_, index) =>
+    ({
+      ...archivedTodo(`old-${index}`, 1000 - index),
+      archived: false,
+      archivedAt: null,
+      done: index % 2 === 0,
+      doneAt: index % 2 === 0 ? 50 : null
+    })
+  )
+  const space: TodoSpace = { version: 2, active, recentArchived: [], archiveIndex: [] }
+  const result = archiveCompletedTodos(space, 2000)
+  assert.equal(result.archived.length, 165)
+  assert.equal(result.space.active.length, 165)
+  assert.equal(result.space.active.every((todo) => !todo.done), true)
+  assert.equal(result.space.recentArchived.length, RECENT_ARCHIVED_KEEP)
+  assert.equal(result.recentAdded.length, RECENT_ARCHIVED_KEEP)
+  assert.deepEqual(
+    result.spillChunks.map((chunk) => chunk.length),
+    [ARCHIVE_CHUNK_SIZE, 165 - RECENT_ARCHIVED_KEEP - ARCHIVE_CHUNK_SIZE]
+  )
+  assert.equal(result.spillChunks[0]?.[0]?.id, result.archived[RECENT_ARCHIVED_KEEP]?.id)
+  assert.equal(
+    result.spillChunks.flat().every((todo) => todo.archived && todo.archivedAt === 2000),
+    true
+  )
+  assert.equal(
+    result.space.recentArchived.length + result.spillChunks.flat().length,
+    165
+  )
+  const restored = restoreRecentTodo(result.space, result.space.recentArchived[0]!.id)
+  assert.ok(restored)
+  assert.equal(restored.space.active[0]?.id, result.space.recentArchived[0]?.id)
 })
 
 test('keeps recent archived items bounded and spills a full chunk at once', () => {

@@ -24,6 +24,7 @@
 - **在列表末尾新建**：活动列表最下方有一条通栏「＋ 添加待办」，点击后在列表最底部展开草稿卡片（快捷键 `N` 同效）。
 - **自由关联**：新建待办默认不绑定项目、工作区和 Agent；草稿卡片里可按需选择，列表用彩色标签展示关联信息。
 - **完成与编辑**：勾选 checkbox 标为完成，完成后仍留在列表，可随时取消勾选；标题支持行内编辑。
+- **一键归档已完成**：面板底部固定「归档已完成 N」按钮，一次归档全部已完成待办（不受当前筛选影响）；数量为 0、编辑中或归档中时自动置灰，成功后可在「归档」中逐条恢复。
 - **拖拽排序**：活动待办可拖拽调整顺序，完成项同样参与排序。
 - **悬停操作**：悬停或聚焦某条待办时显示「加入对话 / 编辑 / 归档」。
 - **加入当前对话**：
@@ -114,6 +115,7 @@ flowchart TB
 | `space.update` | `{ id, title }` | `SpaceDelta` | 修改活动或归档待办标题 |
 | `space.setDone` | `{ id, done }` | `SpaceDelta` | 标记完成 / 取消完成 |
 | `space.archive` | `{ id }` | `SpaceDelta` | 归档活动待办，必要时溢出到冷分块 |
+| `space.archiveCompleted` | — | `SpaceDelta` | 一次归档全部已完成活动待办，超出部分按块溢出；返回 `archivedCount` 并标记归档页需重载 |
 | `space.restore` | `{ id }` | `SpaceDelta` | 从归档恢复为活动待办 |
 | `space.reorder` | `{ archived?, ids }` | `SpaceDelta` | 重排活动待办；拒绝归档排序 |
 | `space.archive.page` | `{ cursor?, limit?, projectId?, agentKey? }` | `{ items, nextCursor, hasMore, archiveTotal }` | 归档分页，按需读取冷分块 |

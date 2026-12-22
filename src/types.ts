@@ -91,6 +91,8 @@ export type SpaceDelta = {
   archiveUpsert?: Todo[]
   archiveRemoveIds?: string[]
   archiveTotal: number
+  archiveReset?: boolean
+  archivedCount?: number
 }
 
 export type ArchivePageInput = {

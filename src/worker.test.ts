@@ -477,6 +477,117 @@ test('spills recent archived todos into a new chunk and persists its index', asy
   await worker.deactivate()
 })
 
+test('archives all completed todos in one request and publishes a single delta', async () => {
+  const active = [
+    makeTodo('a', { title: 'A', done: true, doneAt: 11 }),
+    makeTodo('b', { title: 'B' }),
+    makeTodo('c', { title: 'C', done: true, doneAt: 13 }),
+    makeTodo('d', { title: 'D' })
+  ]
+  const host = mockHost({
+    results: hostResults,
+    storage: {
+      todospace: { version: 2, active, recentArchived: [], archiveIndex: [] }
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  const delta = await worker.request('space.archiveCompleted', {})
+  assert.deepEqual(delta.activeRemoveIds, ['a', 'c'])
+  assert.deepEqual(
+    delta.archiveUpsert?.map((todo) => todo.id),
+    ['a', 'c']
+  )
+  assert.equal(delta.archiveReset, true)
+  assert.equal(delta.archivedCount, 2)
+  assert.equal(delta.archiveTotal, 2)
+  assert.equal(worker.posts.length, 1)
+  assert.deepEqual(worker.posts[0]?.payload, delta)
+
+  const snapshot = await worker.request('space.get')
+  assert.deepEqual(
+    snapshot.todos.map((todo) => todo.id),
+    ['b', 'd']
+  )
+  assert.equal(snapshot.archiveTotal, 2)
+  const page = await worker.request('space.archive.page', { cursor: null, limit: 10 })
+  assert.deepEqual(
+    page.items.map((todo) => todo.id),
+    ['a', 'c']
+  )
+  assert.equal(page.items.every((todo) => todo.archived && todo.done), true)
+
+  const restored = await worker.request('space.restore', { id: 'a' })
+  assert.equal(restored.activeUpsert?.[0]?.id, 'a')
+  assert.equal(restored.archiveTotal, 1)
+  await worker.deactivate()
+})
+
+test('does not write or publish when no active todo is completed', async () => {
+  const host = mockHost({
+    results: hostResults,
+    storage: {
+      todospace: {
+        version: 2,
+        active: [makeTodo('a'), makeTodo('b')],
+        recentArchived: [],
+        archiveIndex: []
+      }
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  const delta = await worker.request('space.archiveCompleted', {})
+  assert.equal(delta.archivedCount, 0)
+  assert.equal(delta.archiveReset, false)
+  assert.deepEqual(delta.activeRemoveIds, [])
+  assert.equal(worker.posts.length, 0)
+  assert.equal(host.callsOf('storage.set').length, 0)
+  await worker.deactivate()
+  assert.equal(host.callsOf('storage.set').length, 0)
+})
+
+test('persists a large completed batch across cold chunks and pages it back in order', async () => {
+  const active = Array.from({ length: 260 }, (_, index) =>
+    makeTodo(`done-${index}`, { done: true, doneAt: 100 + index })
+  )
+  active.push(makeTodo('open', { title: 'open' }))
+  const host = mockHost({
+    results: hostResults,
+    storage: {
+      todospace: { version: 2, active, recentArchived: [], archiveIndex: [] }
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  const delta = await worker.request('space.archiveCompleted', {})
+  assert.equal(delta.archivedCount, 260)
+  assert.equal(delta.archiveUpsert?.length, RECENT_ARCHIVED_KEEP)
+  assert.equal(delta.archiveTotal, 260)
+
+  const stored = host.data().storage.todospace as TodoSpace
+  assert.equal(stored.active.length, 1)
+  assert.equal(stored.recentArchived.length, RECENT_ARCHIVED_KEEP)
+  assert.deepEqual(
+    stored.archiveIndex.map((meta) => meta.count),
+    [ARCHIVE_CHUNK_SIZE, ARCHIVE_CHUNK_SIZE, 260 - RECENT_ARCHIVED_KEEP - 2 * ARCHIVE_CHUNK_SIZE]
+  )
+
+  const collected: string[] = []
+  let cursor: string | null = null
+  do {
+    const page = await worker.request('space.archive.page', { cursor, limit: 100 })
+    collected.push(...page.items.map((todo) => todo.id))
+    cursor = page.nextCursor
+  } while (cursor)
+  assert.equal(collected.length, 260)
+  assert.equal(new Set(collected).size, 260)
+  assert.equal(collected[0], 'done-0')
+  assert.equal(collected[259], 'done-259')
+
+  const restored = await worker.request('space.restore', { id: 'done-259' })
+  assert.equal(restored.activeUpsert?.[0]?.id, 'done-259')
+  assert.equal(restored.archiveTotal, 259)
+  await worker.deactivate()
+})
+
 test('reorders active todos and refuses archived drag sorting', async () => {
   const host = mockHost({
     results: hostResults,
