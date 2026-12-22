@@ -160,7 +160,7 @@ sequenceDiagram
 
 ```sh
 git clone https://github.com/IntelHeartPrime/orcaplugins.git
-cd orcaplugins/todospace
+cd orcaplugins
 
 orca plugin validate .
 orca plugin dev load .
@@ -192,7 +192,7 @@ orca plugin shot .       # 截取 Orca 实际绘制的面板
 ## 项目结构
 
 ```text
-todospace/
+orcaplugins/
 ├── orca-plugin.json        # 插件清单：面板、事件、权限声明
 ├── panel/
 │   ├── index.html          # 面板骨架：标签页、筛选、列表、底部添加栏
@@ -209,5 +209,6 @@ todospace/
 │   ├── store.test.ts       # 业务规则测试
 │   └── worker.test.ts      # Worker 集成测试
 ├── docs/images/            # README 界面截图
+├── LICENSE                 # MIT 许可证
 └── README.md
 ```
